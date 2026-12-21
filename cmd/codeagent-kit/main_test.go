@@ -131,3 +131,14 @@ func TestMCPPlanTool(t *testing.T) {
 		t.Errorf("unexpected response: %s", out.String())
 	}
 }
+
+func TestRunIsForwardedUntouched(t *testing.T) {
+	var got []string
+	c := cli{name: "cakit", forward: func(args []string) int { got = args; return 7 }}
+	if code := c.run([]string{"run", "-", "--write", "--fallback", "--only", "codex"}); code != 7 {
+		t.Errorf("exit %d", code)
+	}
+	if strings.Join(got, " ") != "run - --write --fallback --only codex" {
+		t.Errorf("forwarded %v", got)
+	}
+}

@@ -39,6 +39,31 @@ type cli struct {
 	// router runs the router program with the given input and returns what
 	// it printed and its exit code.
 	router func(stdin string, args ...string) (string, int, error)
+	// forward hands a command to the router with the terminal attached, for
+	// commands that run long and print as they go.
+	forward func(args []string) int
+}
+
+func (c cli) realForward(args []string) int {
+	path := c.routerPath()
+	if path == "" {
+		fmt.Fprintf(c.err, "%s: CodeAgent Router is not installed. Run %s add router\n", c.name, c.name)
+		return 1
+	}
+	cmd := exec.Command(path, args...)
+	// The real stdin file, not the buffered reader: with a reader the child
+	// would be waited on until stdin closes.
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, c.out, c.err
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitCode()
+	}
+	if err != nil {
+		fmt.Fprintf(c.err, "%s: %v\n", c.name, err)
+		return 1
+	}
+	return 0
 }
 
 // routerPath finds the router program. Apps start the kit with a short PATH,
@@ -93,6 +118,7 @@ func main() {
 		terminal: terminal,
 	}
 	c.router = c.realRouter
+	c.forward = c.realForward
 	os.Exit(c.run(os.Args[1:]))
 }
 
@@ -110,6 +136,10 @@ func (c cli) fail(format string, a ...any) int {
 }
 
 func (c cli) run(args []string) int {
+	// The router owns running tasks and their options; the kit passes them on.
+	if len(args) > 0 && (args[0] == "run" || args[0] == "tasks" || args[0] == "catalog") {
+		return c.forward(args)
+	}
 	var o options
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -599,6 +629,11 @@ Usage:
   %[1]s status [--json]            Modules, apps and the quota left per provider
   %[1]s plan <task | -> [--risk r] [--only p] [--skip p] [--json]
                                    Plan who runs a task; nothing is sent to a provider
+  %[1]s run <task | -> [--write] [--fallback] ...
+                                   Run the plan in the provider's own program (router options apply)
+  %[1]s run --resume <task-id>     Continue a task that stopped
+  %[1]s tasks                      List the recorded tasks
+  %[1]s catalog ...                Show or update the router's model catalog
   %[1]s mcp                        Serve status, providers and plan to an app (read-only)
   %[1]s version                    Show the version
 
