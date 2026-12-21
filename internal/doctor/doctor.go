@@ -9,6 +9,7 @@ import (
 
 	"github.com/sametbrr/codeagent-kit/internal/contract"
 	"github.com/sametbrr/codeagent-kit/internal/discover"
+	"github.com/sametbrr/codeagent-kit/internal/install"
 )
 
 // Report is what doctor prints. OK is false only when something is broken:
@@ -29,6 +30,14 @@ func Build(e discover.Env, kitVersion string) Report {
 	r := Report{
 		SchemaVersion: contract.SchemaVersion, Kit: kitVersion, Contract: contract.Version,
 		Modules: discover.Modules(e), Apps: discover.Apps(e), Problems: []string{},
+	}
+	// Connected means the kit connected the app. An app set up by hand
+	// stays unchecked: the kit cannot tell without starting it.
+	connected := install.Connected(e.Home)
+	for i, a := range r.Apps {
+		if slices.Contains(connected, a.ID) {
+			r.Apps[i].Connected = "yes"
+		}
 	}
 	var installed []string
 	for _, m := range r.Modules {
@@ -67,9 +76,12 @@ func (r Report) Text(w io.Writer) {
 			fmt.Fprintf(w, "  - %-12s %-12s not found\n", a.ID, a.Name)
 			continue
 		}
-		fmt.Fprintf(w, "  ✓ %-12s %-12s %-22s installed\n", a.ID, a.Name, orDash(a.Version))
+		state := "installed"
+		if a.Connected == "yes" {
+			state = "installed · connected"
+		}
+		fmt.Fprintf(w, "  ✓ %-12s %-12s %-22s %s\n", a.ID, a.Name, orDash(a.Version), state)
 	}
-	fmt.Fprint(w, "  Connection and run checks are not part of this version.\n")
 
 	fmt.Fprintf(w, "\nInstalled modules: %s\n", strings.ReplaceAll(r.Combination, "+", " + "))
 	if r.OK {

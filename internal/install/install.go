@@ -4,6 +4,7 @@
 package install
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,7 +24,18 @@ type Step struct {
 	Note    string   `json:"note"`
 	Command []string `json:"command,omitempty"`
 	Env     []string `json:"env,omitempty"`    // added to the command's environment
-	Remove  string   `json:"remove,omitempty"` // file to delete
+	Remove  string   `json:"remove,omitempty"` // file or link to delete
+	// RemoveDir deletes a skill folder the kit created.
+	RemoveDir string `json:"removeDir,omitempty"`
+	// Link creates the symbolic link Link pointing at Target.
+	Link   string `json:"link,omitempty"`
+	Target string `json:"target,omitempty"`
+	// CopyFrom copies a folder to CopyTo.
+	CopyFrom string `json:"copyFrom,omitempty"`
+	CopyTo   string `json:"copyTo,omitempty"`
+	// Shared steps undo something several apps use. They run only when the
+	// last app that needs it is disconnected.
+	Shared bool `json:"shared,omitempty"`
 	// Soft steps may fail without stopping the plan, such as adding a
 	// marketplace that is already there.
 	Soft bool `json:"soft,omitempty"`
@@ -31,8 +43,15 @@ type Step struct {
 
 // String is the step as a person would type it.
 func (s Step) String() string {
-	if s.Remove != "" {
+	switch {
+	case s.Remove != "":
 		return "rm " + s.Remove
+	case s.RemoveDir != "":
+		return "rm -r " + s.RemoveDir
+	case s.Link != "":
+		return "ln -s " + s.Target + " " + s.Link
+	case s.CopyFrom != "":
+		return "cp -R " + s.CopyFrom + " " + s.CopyTo
 	}
 	return strings.Join(append(slices.Clone(s.Env), s.Command...), " ")
 }
@@ -50,25 +69,55 @@ type Plan struct {
 	Actions []Action
 }
 
-// Machine is where the steps run. Tests replace Exec.
+// Machine is where the steps run. Tests replace Exec and Output.
 type Machine struct {
 	Home     string
+	KitPath  string // the kit's own program, registered with apps as an MCP server
 	LookPath func(name string) (string, error)
 	Exec     func(s Step, out io.Writer) error
+	// Output runs a read-only command and returns what it printed.
+	Output func(name string, args ...string) (string, error)
 }
 
 // RealMachine runs the steps on this machine.
 func RealMachine(e discover.Env) Machine {
-	return Machine{Home: e.Home, LookPath: e.LookPath, Exec: execStep}
+	kit, _ := os.Executable()
+	if real, err := filepath.EvalSymlinks(kit); err == nil {
+		kit = real // register the program itself, not the cakit link
+	}
+	return Machine{Home: e.Home, KitPath: kit, LookPath: e.LookPath, Exec: execStep, Output: output}
 }
 
+func output(name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+	return string(out), err
+}
+
+// managedDirs are the only folder names RemoveDir deletes.
+var managedDirs = []string{"codeagent-router", "prompt-architect"}
+
 func execStep(s Step, out io.Writer) error {
-	if s.Remove != "" {
+	switch {
+	case s.Remove != "":
 		err := os.Remove(s.Remove)
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return err
+	case s.RemoveDir != "":
+		if !slices.Contains(managedDirs, filepath.Base(s.RemoveDir)) {
+			return fmt.Errorf("refusing to delete %s", s.RemoveDir)
+		}
+		return os.RemoveAll(s.RemoveDir)
+	case s.Link != "":
+		if err := os.MkdirAll(filepath.Dir(s.Link), 0o755); err != nil {
+			return err
+		}
+		return os.Symlink(s.Target, s.Link)
+	case s.CopyFrom != "":
+		return os.CopyFS(s.CopyTo, os.DirFS(s.CopyFrom))
 	}
 	cmd := exec.Command(s.Command[0], s.Command[1:]...)
 	cmd.Env = append(os.Environ(), s.Env...)

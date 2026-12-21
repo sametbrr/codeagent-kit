@@ -2,7 +2,7 @@
 
 # codeagent-kit
 
-Makinedeki CodeAgent araçlarını bulur, kurar ve tek raporda gösterir: CodeAgent Sync, CodeAgent Router ve Prompt Architect.
+Makinedeki CodeAgent araçlarını bulur, kurar ve ajan uygulamalarına bağlar: CodeAgent Sync, CodeAgent Router ve Prompt Architect.
 
 > 🇬🇧 For English see [README.md](README.md)
 
@@ -15,6 +15,8 @@ git clone https://github.com/sametbrr/codeagent-kit && cd codeagent-kit
 make install        # ~/.local/bin içine codeagent-kit ve cakit olarak derler
 cakit doctor        # neler kurulu
 cakit setup         # ne ekleneceğini seç
+cakit connect claude-code
+cakit plan "Add a search filter"
 ```
 
 ```text
@@ -28,7 +30,7 @@ Apps
   ...
 ```
 
-Bu erken bir sürüm: makineyi inceler ve modül kurar. Ajan uygulamalarına bağlanma ve görev çalıştırma henüz yok.
+Bu erken bir sürüm: modül kurar, ajan uygulamalarına bağlar ve görev planlar. Görev çalıştırma henüz yok.
 
 ---
 
@@ -37,6 +39,9 @@ Bu erken bir sürüm: makineyi inceler ve modül kurar. Ajan uygulamalarına ba�
 - **Modül keşfi** — [CodeAgent Sync](https://github.com/sametbrr/codeagent-sync), CodeAgent Router ve [Prompt Architect](https://github.com/sametbrr/prompt-architect) modüllerini sürümleri ve kurulum biçimleriyle (binary, eklenti ya da skill) bulur.
 - **Uygulama keşfi** — Claude Code, Codex, Antigravity ve T3 Code'un kurulu olup olmadığını bildirir.
 - **Modül kurulumu** — `setup` ve `add`, komutları gösterip onay aldıktan sonra her modülün kendi kurucusunu çalıştırır. `remove` yalnızca kit'in kurduğunu geri alır, modülün ayarlarını ve verisini korur.
+- **Uygulama bağlantısı** — `connect`, router skill'ini ve kit'in MCP sunucusunu Claude Code, Codex ya da Antigravity'ye ekler. Zaten var olan skill ya da sunucunun yerine yazmaz; `disconnect` yalnızca kendi eklediğini kaldırır.
+- **Salt okunur MCP sunucusu** — uygulamalar `status`, `providers` ve `plan` araçlarını çağırabilir. Hiçbiri görev başlatmaz, sağlayıcıya bir şey göndermez.
+- **Planlama** — `plan`, bir görevi hangi sağlayıcı, model ve eforun çalıştıracağını CodeAgent Router'a sorar.
 - **Her modül tek başına çalışır** — kit bulduğu birleşimi raporlar; hiçbir modül bir diğerini gerektirmez.
 - **Modül sözleşmesi** — her modülün uygulayabileceği küçük bir manifest ile JSON istek ve yanıt biçimi. Bkz. [docs/contract.md](docs/contract.md).
 - **JSON raporu** — `doctor --json` aynı raporu başka programlar için yazdırır.
@@ -77,11 +82,18 @@ cakit setup                       # paket ya da modül seç, sonra kur
 cakit setup --bundle developer    # router + prompt-architect (full, sync'i de ekler)
 cakit add router                  # tek modül kur
 cakit remove router               # kit'in yaptığı kurulumu geri al
+cakit connect codex               # uygulamaya router skill'i + MCP sunucusu
+cakit disconnect codex            # yalnızca connect'in eklediğini kaldır
+cakit status                      # modüller, uygulamalar ve sağlayıcı başına kota
+cakit plan "Add a search filter"  # kim çalıştırmalı; hiçbir şey gönderilmez
+echo "task" | cakit plan - --json # görev stdin'den, plan JSON olarak
 cakit version
 ```
 
-`setup`, `add` ve `remove` çalıştıracakları komutları yazdırır ve çalıştırmadan önce sorar. `--dry-run` yalnızca yazdırır; `--yes` soruyu atlar ve terminal yokken zorunludur. Zaten kurulu modüle dokunulmaz, yarıda kalan kurulum geri alınır.
+`setup`, `add`, `remove`, `connect` ve `disconnect` çalıştıracakları komutları yazdırır ve çalıştırmadan önce sorar. `--dry-run` yalnızca yazdırır; `--yes` soruyu atlar ve terminal yokken zorunludur. Zaten kurulu modüle dokunulmaz, yarıda kalan kurulum geri alınır.
 
+
+Uygulamalar `claude-code`, `codex`, `antigravity` ve `t3-code`. T3 Code diğer üçünü çalıştırır ve onlardakini kullanır; bu yüzden onda bağlanacak bir şey yoktur. `plan`, `--risk`, `--only` ve `--skip` seçeneklerini router'a iletir; görevi alabilecek sağlayıcı yoksa 2 ile çıkar.
 
 `doctor` sorun bulmazsa 0, bozuk bir modül manifesti gibi bir sorun bildirirse 1 ile çıkar. Bilinmeyen komut ya da argüman 2 ile çıkar.
 

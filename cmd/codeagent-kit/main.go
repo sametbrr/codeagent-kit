@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/sametbrr/codeagent-kit/internal/discover"
 	"github.com/sametbrr/codeagent-kit/internal/doctor"
 	"github.com/sametbrr/codeagent-kit/internal/install"
+	"github.com/sametbrr/codeagent-kit/internal/mcp"
 )
 
 // version is set at build time.
@@ -34,6 +36,43 @@ type cli struct {
 	in       *bufio.Reader
 	out, err io.Writer
 	terminal bool // a person can answer questions on in
+	// router runs the router program with the given input and returns what
+	// it printed and its exit code.
+	router func(stdin string, args ...string) (string, int, error)
+}
+
+// routerPath finds the router program. Apps start the kit with a short PATH,
+// so the usual install folder is checked too.
+func (c cli) routerPath() string {
+	for _, m := range discover.Modules(c.env) {
+		if m.ID == discover.Router && m.Installed && m.Source != discover.SourceSkill {
+			return m.Path
+		}
+	}
+	if p := filepath.Join(c.env.Home, ".local", "bin", "codeagent-router"); fileExists(p) {
+		return p
+	}
+	return ""
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+func (c cli) realRouter(stdin string, args ...string) (string, int, error) {
+	path := c.routerPath()
+	if path == "" {
+		return "", 1, fmt.Errorf("CodeAgent Router is not installed. Run %s add router", c.name)
+	}
+	cmd := exec.Command(path, args...)
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return string(out), exit.ExitCode(), nil
+	}
+	return string(out), 0, err
 }
 
 func main() {
@@ -53,12 +92,15 @@ func main() {
 		in: bufio.NewReader(os.Stdin), out: os.Stdout, err: os.Stderr,
 		terminal: terminal,
 	}
+	c.router = c.realRouter
 	os.Exit(c.run(os.Args[1:]))
 }
 
 type options struct {
 	json, yes, dryRun bool
 	bundle, modules   string
+	risk, only        string
+	skip              []string
 	args              []string
 }
 
@@ -85,7 +127,7 @@ func (c cli) run(args []string) int {
 			o.yes = true
 		case a == "--dry-run":
 			o.dryRun = true
-		case flag == "--bundle" || flag == "--modules":
+		case flag == "--bundle" || flag == "--modules" || flag == "--risk" || flag == "--only" || flag == "--skip":
 			if !inline {
 				if i+1 >= len(args) {
 					return c.fail("%s needs a value", flag)
@@ -93,12 +135,19 @@ func (c cli) run(args []string) int {
 				i++
 				value = args[i]
 			}
-			if flag == "--bundle" {
+			switch flag {
+			case "--bundle":
 				o.bundle = value
-			} else {
+			case "--modules":
 				o.modules = value
+			case "--risk":
+				o.risk = value
+			case "--only":
+				o.only = value
+			case "--skip":
+				o.skip = append(o.skip, value)
 			}
-		case strings.HasPrefix(a, "-"):
+		case a != "-" && strings.HasPrefix(a, "-"):
 			return c.fail("unknown option %q", a)
 		default:
 			o.args = append(o.args, a)
@@ -125,6 +174,26 @@ func (c cli) run(args []string) int {
 			return c.fail("name one module to remove: %s", strings.Join(discover.Known, ", "))
 		}
 		return c.remove(rest[0], o)
+	case "connect", "disconnect":
+		if len(rest) != 1 {
+			return c.fail("name one app: claude-code, codex, antigravity, t3-code")
+		}
+		if command == "connect" {
+			return c.connect(rest[0], o)
+		}
+		return c.disconnect(rest[0], o)
+	case "status":
+		if len(rest) > 0 {
+			return c.fail("unexpected argument %q", rest[0])
+		}
+		return c.status(o)
+	case "plan":
+		if len(rest) != 1 {
+			return c.fail("give the task in quotes, or - to read it from stdin")
+		}
+		return c.plan(rest[0], o)
+	case "mcp":
+		return c.mcp()
 	case "setup":
 		if len(rest) > 0 {
 			return c.fail("unexpected argument %q", rest[0])
@@ -309,6 +378,212 @@ What to install:
 	return c.add(ids, o)
 }
 
+func (c cli) app(id string) (discover.App, bool) {
+	for _, a := range discover.Apps(c.env) {
+		if a.ID == id {
+			return a, true
+		}
+	}
+	return discover.App{}, false
+}
+
+func (c cli) connect(id string, o options) int {
+	app, ok := c.app(id)
+	if !ok {
+		return c.fail("unknown app %q. Apps: claude-code, codex, antigravity, t3-code", id)
+	}
+	p, err := install.ConnectPlan(c.machine, app, discover.Modules(c.env))
+	switch {
+	case errors.Is(err, install.ErrConnected):
+		fmt.Fprintf(c.out, "%s is already connected.\n", app.Name)
+		return 0
+	case errors.Is(err, install.ErrNothingToConnect):
+		fmt.Fprintf(c.out, "%s runs Claude Code, Codex and Antigravity and uses what they have. Connect those apps instead.\n", app.Name)
+		return 0
+	case err != nil:
+		fmt.Fprintf(c.err, "%s: %v\n", c.name, err)
+		return 1
+	}
+	fmt.Fprintf(c.out, "Connecting %s will run:\n", app.Name)
+	for _, a := range p.Actions {
+		fmt.Fprintf(c.out, "  %s\n", a.Do)
+	}
+	fmt.Fprintln(c.out, "Existing skills, servers and settings are not changed.")
+	if o.dryRun {
+		return 0
+	}
+	if ok, code := c.confirm(o, "Proceed?"); !ok {
+		return code
+	}
+	if err := install.Apply(c.machine, p, c.out); err != nil {
+		fmt.Fprintf(c.err, "%s: %v. Its completed steps were undone.\n", c.name, err)
+		return 1
+	}
+	fmt.Fprintf(c.out, "✓ %s connected. Restart its session to load the changes.\n", app.Name)
+	return 0
+}
+
+func (c cli) disconnect(id string, o options) int {
+	app, ok := c.app(id)
+	if !ok {
+		return c.fail("unknown app %q. Apps: claude-code, codex, antigravity, t3-code", id)
+	}
+	steps, err := install.DisconnectSteps(c.machine, id)
+	if errors.Is(err, install.ErrNotOurs) {
+		fmt.Fprintf(c.out, "%s did not connect %s, so there is nothing to remove.\n", c.name, app.Name)
+		return 1
+	}
+	if err != nil {
+		fmt.Fprintf(c.err, "%s: %v\n", c.name, err)
+		return 1
+	}
+	fmt.Fprintf(c.out, "Disconnecting %s will run:\n", app.Name)
+	for _, s := range steps {
+		fmt.Fprintf(c.out, "  %s\n", s)
+	}
+	if len(steps) == 0 {
+		fmt.Fprintln(c.out, "  (nothing to undo; other connected apps still use the shared skill)")
+	}
+	if o.dryRun {
+		return 0
+	}
+	if ok, code := c.confirm(o, "Proceed?"); !ok {
+		return code
+	}
+	if err := install.Disconnect(c.machine, id, c.out); err != nil {
+		fmt.Fprintf(c.err, "%s: %v\n", c.name, err)
+		return 1
+	}
+	fmt.Fprintf(c.out, "✓ %s disconnected\n", app.Name)
+	return 0
+}
+
+// status shows the modules and apps, then the quota the router reads.
+func (c cli) status(o options) int {
+	report := doctor.Build(c.env, version)
+	if o.json {
+		out := struct {
+			doctor.Report
+			Providers json.RawMessage `json:"providers,omitempty"`
+		}{Report: report}
+		if text, _, err := c.router("", "status", "--json"); err == nil {
+			var r struct {
+				Providers json.RawMessage `json:"providers"`
+			}
+			if json.Unmarshal([]byte(text), &r) == nil {
+				out.Providers = r.Providers
+			}
+		}
+		enc := json.NewEncoder(c.out)
+		enc.SetIndent("", "  ")
+		enc.SetEscapeHTML(false)
+		enc.Encode(out)
+		return 0
+	}
+	report.Text(c.out)
+	fmt.Fprintln(c.out, "\nQuota")
+	text, _, err := c.router("", "status")
+	if err != nil {
+		fmt.Fprintf(c.out, "  %v\n", err)
+		return 0
+	}
+	for _, line := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
+		fmt.Fprintf(c.out, "  %s\n", line)
+	}
+	return 0
+}
+
+func (c cli) routerArgs(o options) []string {
+	args := []string{"plan", "-"}
+	if o.risk != "" {
+		args = append(args, "--risk", o.risk)
+	}
+	if o.only != "" {
+		args = append(args, "--only", o.only)
+	}
+	for _, s := range o.skip {
+		args = append(args, "--skip", s)
+	}
+	if o.json {
+		args = append(args, "--json")
+	}
+	return args
+}
+
+// plan asks the router who should run a task. Nothing is sent to a provider.
+func (c cli) plan(task string, o options) int {
+	if task == "-" {
+		data, _ := io.ReadAll(c.in)
+		task = string(data)
+	}
+	text, code, err := c.router(task, c.routerArgs(o)...)
+	if err != nil {
+		fmt.Fprintf(c.err, "%s: %v\n", c.name, err)
+		return 1
+	}
+	fmt.Fprint(c.out, text)
+	return code
+}
+
+// mcp serves the read-only tools to an agent app.
+func (c cli) mcp() int {
+	object := func(props map[string]any, required ...string) map[string]any {
+		s := map[string]any{"type": "object", "properties": props}
+		if len(required) > 0 {
+			s["required"] = required
+		}
+		return s
+	}
+	str := func(description string) map[string]any {
+		return map[string]any{"type": "string", "description": description}
+	}
+	server := mcp.Server{Name: "codeagent-kit", Version: version, Tools: []mcp.Tool{
+		{
+			Name:        "status",
+			Description: "Lists the CodeAgent modules and agent apps installed on this machine. Read-only.",
+			Schema:      object(map[string]any{}),
+			Call: func(map[string]any) (string, error) {
+				data, err := json.MarshalIndent(doctor.Build(c.env, version), "", "  ")
+				return string(data), err
+			},
+		},
+		{
+			Name:        "providers",
+			Description: "Shows the quota left per provider (Claude, Codex, Antigravity) and when it was measured. Read-only; unknown, offline and stale are not the same as empty.",
+			Schema:      object(map[string]any{}),
+			Call: func(map[string]any) (string, error) {
+				text, _, err := c.router("", "status", "--json")
+				return text, err
+			},
+		},
+		{
+			Name:        "plan",
+			Description: "Plans which provider, model and effort should run a task, from quota and risk. Read-only: it starts nothing and sends nothing to a provider. Leave secrets out of the task text.",
+			Schema: object(map[string]any{
+				"task": str("A short description of the task"),
+				"risk": map[string]any{"type": "string", "enum": []string{"small", "standard", "critical"}, "description": "Overrides the estimated risk. A task detected as critical stays critical"},
+				"only": map[string]any{"type": "string", "enum": []string{"claudeAgent", "codex", "antigravity"}, "description": "Limit the plan to one provider"},
+			}, "task"),
+			Call: func(a map[string]any) (string, error) {
+				task, _ := a["task"].(string)
+				if strings.TrimSpace(task) == "" {
+					return "", errors.New("task is required")
+				}
+				o := options{json: true}
+				o.risk, _ = a["risk"].(string)
+				o.only, _ = a["only"].(string)
+				text, _, err := c.router(task, c.routerArgs(o)...)
+				return text, err
+			},
+		},
+	}}
+	if err := server.Serve(c.in, c.out); err != nil {
+		fmt.Fprintln(c.err, err)
+		return 1
+	}
+	return 0
+}
+
 func (c cli) usage() {
 	fmt.Fprintf(c.out, `%[1]s connects CodeAgent Sync, CodeAgent Router and Prompt Architect.
 Each one works on its own; the kit finds the ones you have.
@@ -319,10 +594,17 @@ Usage:
                                    Choose and install modules
   %[1]s add <module>...            Install modules, leaving the others as they are
   %[1]s remove <module>            Undo an install the kit made; settings and data are kept
+  %[1]s connect <app>              Add the router skill and the kit's MCP server to an app
+  %[1]s disconnect <app>           Remove only what connect added
+  %[1]s status [--json]            Modules, apps and the quota left per provider
+  %[1]s plan <task | -> [--risk r] [--only p] [--skip p] [--json]
+                                   Plan who runs a task; nothing is sent to a provider
+  %[1]s mcp                        Serve status, providers and plan to an app (read-only)
   %[1]s version                    Show the version
 
 Modules: %[2]s
-add, remove and setup show what they will run and ask first.
+Apps: claude-code, codex, antigravity, t3-code
+setup, add, remove, connect and disconnect show what they will run and ask first.
 --yes answers yes, --dry-run only shows the steps.
 `, c.name, strings.Join(discover.Known, ", "))
 }

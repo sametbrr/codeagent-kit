@@ -2,7 +2,7 @@
 
 # codeagent-kit
 
-Finds, installs and reports the CodeAgent tools on a machine: CodeAgent Sync, CodeAgent Router and Prompt Architect.
+Finds, installs and connects the CodeAgent tools on a machine: CodeAgent Sync, CodeAgent Router and Prompt Architect.
 
 > 🇹🇷 Türkçe için [README.tr.md](README.tr.md)
 
@@ -15,6 +15,8 @@ git clone https://github.com/sametbrr/codeagent-kit && cd codeagent-kit
 make install        # builds into ~/.local/bin as codeagent-kit and cakit
 cakit doctor        # what is installed
 cakit setup         # choose what to add
+cakit connect claude-code
+cakit plan "Add a search filter"
 ```
 
 ```text
@@ -28,7 +30,7 @@ Apps
   ...
 ```
 
-This is an early version: it inspects the machine and installs modules. Connecting agent apps and running tasks are not built yet.
+This is an early version: it installs modules, connects them to agent apps and plans tasks. Running tasks is not built yet.
 
 ---
 
@@ -37,6 +39,9 @@ This is an early version: it inspects the machine and installs modules. Connecti
 - **Module discovery** — finds [CodeAgent Sync](https://github.com/sametbrr/codeagent-sync), CodeAgent Router and [Prompt Architect](https://github.com/sametbrr/prompt-architect), with version and how each one is installed (binary, plugin or skill).
 - **App discovery** — reports whether Claude Code, Codex, Antigravity and T3 Code are installed.
 - **Module install** — `setup` and `add` run each module's own installer after showing the commands and asking. `remove` undoes only what the kit installed and keeps the module's settings and data.
+- **App connection** — `connect` adds the router skill and the kit's MCP server to Claude Code, Codex or Antigravity. It never replaces a skill or server that is already there, and `disconnect` removes only what it added.
+- **Read-only MCP server** — apps can call `status`, `providers` and `plan`. None of them starts a task or sends anything to a provider.
+- **Planning** — `plan` asks CodeAgent Router which provider, model and effort should run a task.
 - **Each module works alone** — the kit reports whatever combination it finds; no module requires another.
 - **Module contract** — a small manifest and a JSON request and response format that any module can implement. See [docs/contract.md](docs/contract.md).
 - **JSON report** — `doctor --json` prints the same report for other programs.
@@ -77,11 +82,18 @@ cakit setup                       # pick a bundle or modules, then install
 cakit setup --bundle developer    # router + prompt-architect (full adds sync)
 cakit add router                  # install one module
 cakit remove router               # undo an install the kit made
+cakit connect codex               # router skill + MCP server in an app
+cakit disconnect codex            # remove only what connect added
+cakit status                      # modules, apps and quota per provider
+cakit plan "Add a search filter"  # who should run it; nothing is sent
+echo "task" | cakit plan - --json # task from stdin, JSON plan
 cakit version
 ```
 
-`setup`, `add` and `remove` print the commands they will run and ask before running them. `--dry-run` only prints them; `--yes` skips the question, which is required when there is no terminal. A module that is already installed is left as it is, and a failed install is rolled back.
+`setup`, `add`, `remove`, `connect` and `disconnect` print the commands they will run and ask before running them. `--dry-run` only prints them; `--yes` skips the question, which is required when there is no terminal. A module that is already installed is left as it is, and a failed install is rolled back.
 
+
+Apps are `claude-code`, `codex`, `antigravity` and `t3-code`. T3 Code runs the other three and uses what they have, so there is nothing to connect in it. `plan` passes `--risk`, `--only` and `--skip` to the router and exits with 2 when no provider can take the task.
 
 `doctor` exits with 0 when no problem is found and 1 when it reports one, such as a broken module manifest. An unknown command or argument exits with 2.
 

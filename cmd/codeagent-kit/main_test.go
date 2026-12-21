@@ -84,3 +84,50 @@ func TestBadInput(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanAndStatusNeedTheRouter(t *testing.T) {
+	home := t.TempDir()
+	look := func(string) (string, error) { return "", os.ErrNotExist }
+	var out bytes.Buffer
+	c := cli{
+		name: "cakit", env: discover.Env{Home: home, LookPath: look, Run: func(string, ...string) (string, error) { return "", os.ErrNotExist }},
+		machine: install.Machine{Home: home, LookPath: look},
+		in:      bufio.NewReader(strings.NewReader("")), out: &out, err: &out,
+	}
+	c.router = c.realRouter
+	if code := c.run([]string{"plan", "Arama filtresi"}); code != 1 || !strings.Contains(out.String(), "add router") {
+		t.Errorf("plan without router: %d %s", code, out.String())
+	}
+	out.Reset()
+	if code := c.run([]string{"status"}); code != 0 || !strings.Contains(out.String(), "add router") {
+		t.Errorf("status without router: %d %s", code, out.String())
+	}
+	var got []string
+	c.router = func(stdin string, args ...string) (string, int, error) {
+		got = append([]string{stdin}, args...)
+		return "standard wait\n", 2, nil
+	}
+	out.Reset()
+	if code := c.run([]string{"plan", "Rapor", "--only", "codex", "--risk", "critical", "--json"}); code != 2 {
+		t.Errorf("plan exit %d", code)
+	}
+	if strings.Join(got, " ") != "Rapor plan - --risk critical --only codex --json" {
+		t.Errorf("router called with %v", got)
+	}
+}
+
+func TestMCPPlanTool(t *testing.T) {
+	var out bytes.Buffer
+	c := cli{name: "cakit", env: discover.Env{Home: t.TempDir(), LookPath: func(string) (string, error) { return "", os.ErrNotExist }},
+		in:  bufio.NewReader(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"plan","arguments":{"task":"Rapor","only":"codex"}}}` + "\n")),
+		out: &out, err: &out}
+	c.router = func(stdin string, args ...string) (string, int, error) {
+		return `{"decision":"ready","task":"` + stdin + `","args":"` + strings.Join(args, " ") + `"}`, 0, nil
+	}
+	if code := c.run([]string{"mcp"}); code != 0 {
+		t.Fatal(out.String())
+	}
+	if !strings.Contains(out.String(), `plan - --only codex --json`) || !strings.Contains(out.String(), "Rapor") {
+		t.Errorf("unexpected response: %s", out.String())
+	}
+}
