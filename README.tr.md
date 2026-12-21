@@ -30,7 +30,7 @@ Apps
   ...
 ```
 
-Bu erken bir sürüm: modül kurar, ajan uygulamalarına bağlar ve görev planlar. Görev çalıştırma henüz yok.
+Bu erken bir sürüm. Görev çalıştırma ve model kataloğu CodeAgent Router özellikleridir; kit bu komutları ona iletir.
 
 ---
 
@@ -87,13 +87,16 @@ cakit disconnect codex            # yalnızca connect'in eklediğini kaldır
 cakit status                      # modüller, uygulamalar ve sağlayıcı başına kota
 cakit plan "Add a search filter"  # kim çalıştırmalı; hiçbir şey gönderilmez
 echo "task" | cakit plan - --json # görev stdin'den, plan JSON olarak
+cakit run "Explain api/client.go" # planı çalıştır; --write yoksa salt okunur
+cakit tasks                       # kayıtlı görevler
+cakit catalog show                # router'ın rol başına modelleri
 cakit version
 ```
 
 `setup`, `add`, `remove`, `connect` ve `disconnect` çalıştıracakları komutları yazdırır ve çalıştırmadan önce sorar. `--dry-run` yalnızca yazdırır; `--yes` soruyu atlar ve terminal yokken zorunludur. Zaten kurulu modüle dokunulmaz, yarıda kalan kurulum geri alınır.
 
 
-Uygulamalar `claude-code`, `codex`, `antigravity` ve `t3-code`. T3 Code diğer üçünü çalıştırır ve onlardakini kullanır; bu yüzden onda bağlanacak bir şey yoktur. `plan`, `--risk`, `--only` ve `--skip` seçeneklerini router'a iletir; görevi alabilecek sağlayıcı yoksa 2 ile çıkar.
+Uygulamalar `claude-code`, `codex`, `antigravity` ve `t3-code`. T3 Code diğer üçünü çalıştırır ve onlardakini kullanır; bu yüzden onda bağlanacak bir şey yoktur. `run`, `tasks` ve `catalog` olduğu gibi CodeAgent Router'a iletilir; seçenekleri için onun README'sine bak. `plan`, `--risk`, `--only` ve `--skip` seçeneklerini router'a iletir; görevi alabilecek sağlayıcı yoksa 2 ile çıkar.
 
 `doctor` sorun bulmazsa 0, bozuk bir modül manifesti gibi bir sorun bildirirse 1 ile çıkar. Bilinmeyen komut ya da argüman 2 ile çıkar.
 

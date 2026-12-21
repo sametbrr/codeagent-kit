@@ -30,7 +30,7 @@ Apps
   ...
 ```
 
-This is an early version: it installs modules, connects them to agent apps and plans tasks. Running tasks is not built yet.
+This is an early version. Running tasks and the model catalog are CodeAgent Router features; the kit passes those commands on.
 
 ---
 
@@ -87,13 +87,16 @@ cakit disconnect codex            # remove only what connect added
 cakit status                      # modules, apps and quota per provider
 cakit plan "Add a search filter"  # who should run it; nothing is sent
 echo "task" | cakit plan - --json # task from stdin, JSON plan
+cakit run "Explain api/client.go" # run the plan; read-only unless --write
+cakit tasks                       # recorded tasks
+cakit catalog show                # the router's models per role
 cakit version
 ```
 
 `setup`, `add`, `remove`, `connect` and `disconnect` print the commands they will run and ask before running them. `--dry-run` only prints them; `--yes` skips the question, which is required when there is no terminal. A module that is already installed is left as it is, and a failed install is rolled back.
 
 
-Apps are `claude-code`, `codex`, `antigravity` and `t3-code`. T3 Code runs the other three and uses what they have, so there is nothing to connect in it. `plan` passes `--risk`, `--only` and `--skip` to the router and exits with 2 when no provider can take the task.
+Apps are `claude-code`, `codex`, `antigravity` and `t3-code`. T3 Code runs the other three and uses what they have, so there is nothing to connect in it. `run`, `tasks` and `catalog` are handed to CodeAgent Router unchanged; see its README for their options. `plan` passes `--risk`, `--only` and `--skip` to the router and exits with 2 when no provider can take the task.
 
 `doctor` exits with 0 when no problem is found and 1 when it reports one, such as a broken module manifest. An unknown command or argument exits with 2.
 
