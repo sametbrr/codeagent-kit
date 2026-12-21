@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -140,5 +141,50 @@ func TestRunIsForwardedUntouched(t *testing.T) {
 	}
 	if strings.Join(got, " ") != "run - --write --fallback --only codex" {
 		t.Errorf("forwarded %v", got)
+	}
+}
+
+func TestSetupConnectsAppsOnce(t *testing.T) {
+	home := t.TempDir()
+	bin := filepath.Join(home, "bin")
+	os.MkdirAll(bin, 0o755)
+	for _, name := range []string{"codeagent-router", "claude", "codex"} {
+		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho "+name+" version 1.0.0\n"), 0o755)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	env, err := discover.RealEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	do := func(stdin string, args ...string) (int, string) {
+		m := install.RealMachine(env)
+		m.Output = func(string, ...string) (string, error) { return install.MCPName, nil }
+		var out bytes.Buffer
+		c := cli{name: "cakit", env: env, machine: m, in: bufio.NewReader(strings.NewReader(stdin)), out: &out, err: &out, terminal: true}
+		return c.run(args), out.String()
+	}
+	read := func(p string) string { data, _ := os.ReadFile(filepath.Join(home, p)); return string(data) }
+
+	if code, out := do("\nn\n", "setup", "--modules", "router"); code != 0 || read(".claude/CLAUDE.md") != "" {
+		t.Fatalf("answered no: %d %s", code, out)
+	}
+	code, out := do("\ny\n", "setup", "--modules", "router")
+	if code != 0 || strings.Count(out, "write the cakit-run skill") != 2 { // once planned, once done
+		t.Fatalf("%d %s", code, out)
+	}
+	for _, p := range []string{".claude/CLAUDE.md", ".codex/AGENTS.md"} {
+		if !strings.Contains(read(p), "routing (suggest)") {
+			t.Errorf("%s: %q", p, read(p))
+		}
+	}
+	if read(".claude/skills/cakit-status/SKILL.md") == "" {
+		t.Error("skill is not linked into Claude Code")
+	}
+	if code, out := do("", "setup", "--modules", "router", "--mode", "auto", "--yes"); code != 0 || !strings.Contains(read(".codex/AGENTS.md"), "routing (auto)") {
+		t.Errorf("change mode: %d %s", code, out)
+	}
+	if code, _ := do("", "mode", "always"); code != 2 {
+		t.Errorf("unknown mode: %d", code)
 	}
 }

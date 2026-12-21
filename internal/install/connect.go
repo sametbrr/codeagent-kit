@@ -35,10 +35,10 @@ func exists(p string) bool {
 const SharedSkills = ".agents/skills"
 
 // ConnectPlan lists the steps that make the installed modules usable inside
-// an app: the router's skill, the kit's read-only MCP server, and Prompt
-// Architect where the app has no plugin for it. Nothing that already exists
-// is added twice or replaced.
-func ConnectPlan(m Machine, app discover.App, mods []discover.Module) (Plan, error) {
+// an app: the kit's skills, the routing section for mode, the read-only MCP
+// server, and Prompt Architect where the app has no plugin for it. Only what
+// the kit wrote itself is ever replaced.
+func ConnectPlan(m Machine, app discover.App, mods []discover.Module, mode string) (Plan, error) {
 	p := Plan{Module: connectPrefix + app.ID, Name: app.Name}
 	if !app.Visible {
 		return p, fmt.Errorf("%s was not found on this machine", app.Name)
@@ -46,6 +46,10 @@ func ConnectPlan(m Machine, app discover.App, mods []discover.Module) (Plan, err
 	tool, ok := appTools[app.ID]
 	if !ok {
 		return p, ErrNothingToConnect
+	}
+	st, err := load(m.Home)
+	if err != nil {
+		return p, err
 	}
 	mod := func(id string) discover.Module {
 		i := slices.IndexFunc(mods, func(x discover.Module) bool { return x.ID == id })
@@ -57,20 +61,46 @@ func ConnectPlan(m Machine, app discover.App, mods []discover.Module) (Plan, err
 
 	if r := mod(discover.Router); r.Installed && r.Source != discover.SourceSkill {
 		hub := filepath.Join(m.Home, SharedSkills)
-		skill := filepath.Join(hub, "codeagent-router")
-		if !exists(skill) {
-			p.Actions = append(p.Actions, Action{
-				Do:   Step{Note: "Install the CodeAgent Router skill", Command: []string{r.Path, "install-skill", hub}},
-				Undo: &Step{Note: "Delete the CodeAgent Router skill", RemoveDir: skill, Shared: true},
-			})
-		}
-		if app.ID == "claude-code" {
-			link := filepath.Join(m.Home, ".claude", "skills", "codeagent-router")
-			if !exists(link) {
+		for _, name := range Skills {
+			dir := filepath.Join(hub, name)
+			current, _ := os.ReadFile(filepath.Join(dir, "SKILL.md"))
+			do := Step{Note: "Install the " + name + " skill", Skill: name, SkillDir: dir}
+			switch {
+			case !exists(dir):
 				p.Actions = append(p.Actions, Action{
-					Do:   Step{Note: "Link the skill into Claude Code", Link: link, Target: filepath.Join("..", "..", SharedSkills, "codeagent-router")},
-					Undo: &Step{Note: "Remove the skill link from Claude Code", Remove: link},
+					Do:   do,
+					Undo: &Step{Note: "Delete the " + name + " skill", RemoveDir: dir, Shared: true},
 				})
+			case string(current) != string(skillText(name)) && st.undoes(func(s Step) bool { return s.RemoveDir == dir }):
+				// Written by an older kit: refresh it. Its undo is already recorded.
+				do.Note = "Update the " + name + " skill"
+				p.Actions = append(p.Actions, Action{Do: do})
+			}
+			link := filepath.Join(m.Home, ".claude", "skills", name)
+			if app.ID == "claude-code" && !exists(link) {
+				p.Actions = append(p.Actions, Action{
+					Do:   Step{Note: "Link " + name + " into Claude Code", Link: link, Target: filepath.Join("..", "..", SharedSkills, name)},
+					Undo: &Step{Note: "Remove the " + name + " link from Claude Code", Remove: link},
+				})
+			}
+		}
+		if rel, ok := instructionFiles[app.ID]; ok && mode != ModeOff {
+			file := filepath.Join(m.Home, rel)
+			text, err := readOptional(file)
+			if err != nil {
+				return p, err
+			}
+			_, inside, _, _, err := splitBlock(text)
+			if err != nil {
+				return p, fmt.Errorf("%s: %w", file, err)
+			}
+			if inside != block(mode) {
+				a := Action{Do: Step{Note: "Tell " + app.Name + " when to plan by itself", Block: file, Mode: mode}}
+				if !st.undoes(func(s Step) bool { return s.Unblock == file }) {
+					undo := unblockStep(file)
+					a.Undo = &undo
+				}
+				p.Actions = append(p.Actions, a)
 			}
 		}
 	}
@@ -111,6 +141,16 @@ func ConnectPlan(m Machine, app discover.App, mods []discover.Module) (Plan, err
 		return p, ErrConnected
 	}
 	return p, nil
+}
+
+// undoes reports whether an app connection recorded a matching undo step.
+func (st state) undoes(match func(Step) bool) bool {
+	for _, rec := range st.Modules {
+		if slices.ContainsFunc(rec.Undo, match) {
+			return true
+		}
+	}
+	return false
 }
 
 // Connected lists the apps the kit has connected.

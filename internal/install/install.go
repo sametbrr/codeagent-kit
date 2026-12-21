@@ -33,6 +33,14 @@ type Step struct {
 	// CopyFrom copies a folder to CopyTo.
 	CopyFrom string `json:"copyFrom,omitempty"`
 	CopyTo   string `json:"copyTo,omitempty"`
+	// Skill writes the kit's skill of that name into SkillDir.
+	Skill    string `json:"skill,omitempty"`
+	SkillDir string `json:"skillDir,omitempty"`
+	// Block writes the routing section for Mode into an instruction file;
+	// Unblock removes it.
+	Block   string `json:"block,omitempty"`
+	Mode    string `json:"mode,omitempty"`
+	Unblock string `json:"unblock,omitempty"`
 	// Shared steps undo something several apps use. They run only when the
 	// last app that needs it is disconnected.
 	Shared bool `json:"shared,omitempty"`
@@ -52,6 +60,12 @@ func (s Step) String() string {
 		return "ln -s " + s.Target + " " + s.Link
 	case s.CopyFrom != "":
 		return "cp -R " + s.CopyFrom + " " + s.CopyTo
+	case s.Skill != "":
+		return "write the " + s.Skill + " skill to " + s.SkillDir
+	case s.Block != "":
+		return "write the routing section (" + s.Mode + ") in " + s.Block
+	case s.Unblock != "":
+		return "remove the routing section from " + s.Unblock
 	}
 	return strings.Join(append(slices.Clone(s.Env), s.Command...), " ")
 }
@@ -96,7 +110,7 @@ func output(name string, args ...string) (string, error) {
 }
 
 // managedDirs are the only folder names RemoveDir deletes.
-var managedDirs = []string{"codeagent-router", "prompt-architect"}
+var managedDirs = append([]string{"codeagent-router", "prompt-architect"}, Skills...)
 
 func execStep(s Step, out io.Writer) error {
 	switch {
@@ -118,6 +132,12 @@ func execStep(s Step, out io.Writer) error {
 		return os.Symlink(s.Target, s.Link)
 	case s.CopyFrom != "":
 		return os.CopyFS(s.CopyTo, os.DirFS(s.CopyFrom))
+	case s.Skill != "":
+		return writeSkill(s.Skill, s.SkillDir)
+	case s.Block != "":
+		return writeBlock(s.Block, s.Mode)
+	case s.Unblock != "":
+		return removeBlock(s.Unblock)
 	}
 	cmd := exec.Command(s.Command[0], s.Command[1:]...)
 	cmd.Env = append(os.Environ(), s.Env...)
@@ -295,6 +315,7 @@ type record struct {
 
 type state struct {
 	SchemaVersion int               `json:"schemaVersion"`
+	Mode          string            `json:"mode,omitempty"`
 	Modules       map[string]record `json:"modules"`
 }
 

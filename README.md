@@ -12,11 +12,10 @@ Finds, installs and connects the CodeAgent tools on a machine: CodeAgent Sync, C
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/sametbrr/codeagent-kit/main/install.sh | sh   # codeagent-kit and cakit into ~/.local/bin
-cakit doctor        # what is installed
-cakit setup         # choose what to add
-cakit connect claude-code
-cakit plan "Add a search filter"
+cakit setup         # once: installs modules, connects your apps, asks for a mode
 ```
+
+Restart your agent apps. From then on you work inside them: call `/cakit-plan`, `/cakit-run` or `/cakit-status` (in Codex `$cakit-plan` and so on), or let them plan large work by themselves. `cakit doctor` shows what is there:
 
 ```text
 Modules
@@ -38,7 +37,9 @@ This is an early version. Running tasks and the model catalog are CodeAgent Rout
 - **Module discovery** — finds [CodeAgent Sync](https://github.com/sametbrr/codeagent-sync), CodeAgent Router and [Prompt Architect](https://github.com/sametbrr/prompt-architect), with version and how each one is installed (binary, plugin or skill).
 - **App discovery** — reports whether Claude Code, Codex, Antigravity and T3 Code are installed.
 - **Module install** — `setup` and `add` run each module's own installer after showing the commands and asking. `remove` undoes only what the kit installed and keeps the module's settings and data.
-- **App connection** — `connect` adds the router skill and the kit's MCP server to Claude Code, Codex or Antigravity. It never replaces a skill or server that is already there, and `disconnect` removes only what it added.
+- **App connection** — `setup` and `connect` add three skills (`cakit-plan`, `cakit-run`, `cakit-status`) and the kit's MCP server to Claude Code, Codex and Antigravity. Your own skills and servers are never replaced, and `disconnect` removes only what was added.
+- **Prompts tuned for the model** — `/cakit-run` picks the model and effort, rewrites your request for that model with Prompt Architect, then sends it.
+- **Works by itself** — a short marked section in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` tells the agent when to plan. See [Modes](#modes).
 - **Read-only MCP server** — apps can call `status`, `providers` and `plan`. None of them starts a task or sends anything to a provider.
 - **Planning** — `plan` asks CodeAgent Router which provider, model and effort should run a task.
 - **Each module works alone** — the kit reports whatever combination it finds; no module requires another.
@@ -49,7 +50,7 @@ This is an early version. Running tasks and the model catalog are CodeAgent Rout
 
 ## Requirements
 
-- macOS or Linux for the install script; Windows binaries are on the releases page
+- macOS or Linux for `install.sh`. On Windows run `irm https://raw.githubusercontent.com/sametbrr/codeagent-kit/main/install.ps1 | iex` in PowerShell; it has not been tested on a Windows machine yet
 - To install modules: npm for CodeAgent Sync, curl (or Go) for CodeAgent Router, Claude Code or Codex for Prompt Architect
 - Go 1.26 or newer only to build from source (standard library only)
 
@@ -85,12 +86,13 @@ rm ~/.local/bin/codeagent-kit ~/.local/bin/cakit
 ```bash
 cakit doctor                      # modules and apps found on this machine
 cakit doctor --json               # the same report as JSON
-cakit setup                       # pick a bundle or modules, then install
+cakit setup                       # install modules, connect the apps, choose a mode
 cakit setup --bundle developer    # router + prompt-architect (full adds sync)
 cakit add router                  # install one module
 cakit remove router               # undo an install the kit made
-cakit connect codex               # router skill + MCP server in an app
+cakit connect codex               # skills, routing section and MCP server in one app
 cakit disconnect codex            # remove only what connect added
+cakit mode auto                   # off, suggest or auto; no value shows the current one
 cakit status                      # modules, apps and quota per provider
 cakit plan "Add a search filter"  # who should run it; nothing is sent
 echo "task" | cakit plan - --json # task from stdin, JSON plan
@@ -100,8 +102,17 @@ cakit catalog show                # the router's models per role
 cakit version
 ```
 
-`setup`, `add`, `remove`, `connect` and `disconnect` print the commands they will run and ask before running them. `--dry-run` only prints them; `--yes` skips the question, which is required when there is no terminal. A module that is already installed is left as it is, and a failed install is rolled back.
+`setup`, `add`, `remove`, `connect`, `disconnect` and `mode` print the commands they will run and ask before running them. `--dry-run` only prints them; `--yes` skips the question, which is required when there is no terminal. A module that is already installed is left as it is, and a failed install is rolled back.
 
+### Modes
+
+| Mode | What a connected app does |
+|---|---|
+| `off` | Nothing by itself; only when you call a skill |
+| `suggest` (default) | Plans large or risky work, proposes another provider in one line and asks before handing over |
+| `auto` | Plans and hands over without asking |
+
+In every mode small work is done directly, and commits, pushes, deployments and changes to live data still need your approval. The agent reads the section and decides, so `suggest` and `auto` are not guaranteed to trigger every time; calling the skill is. The section is written for Claude Code and Codex. In Antigravity, call the skills. `setup --yes` uses `suggest` unless you pass `--mode`.
 
 Apps are `claude-code`, `codex`, `antigravity` and `t3-code`. T3 Code runs the other three and uses what they have, so there is nothing to connect in it. `run`, `tasks` and `catalog` are handed to CodeAgent Router unchanged; see its README for their options. `plan` passes `--risk`, `--only` and `--skip` to the router and exits with 2 when no provider can take the task.
 

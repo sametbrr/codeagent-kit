@@ -125,6 +125,7 @@ func main() {
 type options struct {
 	json, yes, dryRun bool
 	bundle, modules   string
+	mode              string
 	risk, only        string
 	skip              []string
 	args              []string
@@ -157,7 +158,7 @@ func (c cli) run(args []string) int {
 			o.yes = true
 		case a == "--dry-run":
 			o.dryRun = true
-		case flag == "--bundle" || flag == "--modules" || flag == "--risk" || flag == "--only" || flag == "--skip":
+		case flag == "--bundle" || flag == "--modules" || flag == "--mode" || flag == "--risk" || flag == "--only" || flag == "--skip":
 			if !inline {
 				if i+1 >= len(args) {
 					return c.fail("%s needs a value", flag)
@@ -170,6 +171,11 @@ func (c cli) run(args []string) int {
 				o.bundle = value
 			case "--modules":
 				o.modules = value
+			case "--mode":
+				if !slices.Contains(install.Modes, value) {
+					return c.fail("unknown mode %q. Modes: %s", value, strings.Join(install.Modes, ", "))
+				}
+				o.mode = value
 			case "--risk":
 				o.risk = value
 			case "--only":
@@ -222,6 +228,11 @@ func (c cli) run(args []string) int {
 			return c.fail("give the task in quotes, or - to read it from stdin")
 		}
 		return c.plan(rest[0], o)
+	case "mode":
+		if len(rest) > 1 {
+			return c.fail("give one mode: %s", strings.Join(install.Modes, ", "))
+		}
+		return c.mode(rest, o)
 	case "mcp":
 		return c.mcp()
 	case "setup":
@@ -405,7 +416,128 @@ What to install:
 	for i := range ids {
 		ids[i] = strings.TrimSpace(ids[i])
 	}
-	return c.add(ids, o)
+	if code := c.add(ids, o); code != 0 {
+		return code
+	}
+	if o.dryRun {
+		fmt.Fprintf(c.out, "Then it connects the agent apps it finds, in %s mode.\n", c.modeOr(o.mode))
+		return 0
+	}
+	return c.connectAll(o)
+}
+
+func (c cli) modeOr(mode string) string {
+	if mode == "" {
+		return install.Mode(c.env.Home)
+	}
+	return mode
+}
+
+// connectAll connects every agent app on the machine, asking once how far
+// they may go on their own.
+func (c cli) connectAll(o options) int {
+	mode := c.modeOr(o.mode)
+	if o.mode == "" && !o.yes && c.terminal {
+		fmt.Fprintf(c.out, `
+When should your agent apps plan who does a task?
+  1  off       only when you call /cakit-plan or /cakit-run
+  2  suggest   they plan large or risky work and ask before handing it over
+  3  auto      they plan and hand over without asking
+Choice (empty for %s): `, mode)
+		line, _ := c.in.ReadString('\n')
+		switch choice := strings.TrimSpace(line); choice {
+		case "":
+		case "1", "2", "3":
+			mode = install.Modes[choice[0]-'1']
+		default:
+			if !slices.Contains(install.Modes, choice) {
+				return c.fail("unknown mode %q. Modes: %s", choice, strings.Join(install.Modes, ", "))
+			}
+			mode = choice
+		}
+	}
+	mods := discover.Modules(c.env)
+	var plans []install.Plan
+	for _, app := range discover.Apps(c.env) {
+		if !app.Visible {
+			continue
+		}
+		p, err := install.ConnectPlan(c.machine, app, mods, mode)
+		if errors.Is(err, install.ErrConnected) || errors.Is(err, install.ErrNothingToConnect) {
+			continue
+		}
+		if err != nil {
+			fmt.Fprintf(c.err, "%s: %v\n", c.name, err)
+			return 1
+		}
+		plans = append(plans, p)
+	}
+	if len(plans) == 0 && mode == install.Mode(c.env.Home) {
+		fmt.Fprintln(c.out, "Your agent apps are connected.")
+		return 0
+	}
+	fmt.Fprintf(c.out, "\nConnecting your apps in %s mode will run:\n", mode)
+	// The first app also writes what they share, so later plans list it again.
+	seen := map[string]bool{}
+	for _, p := range plans {
+		for _, a := range p.Actions {
+			if text := a.Do.String(); !seen[text] {
+				seen[text] = true
+				fmt.Fprintf(c.out, "  %s\n", text)
+			}
+		}
+	}
+	fmt.Fprintln(c.out, "Your own skills, servers and settings are not changed.")
+	if ok, code := c.confirm(o, "Proceed?"); !ok {
+		return code
+	}
+	if err := install.SetMode(c.machine, mode, c.out); err != nil {
+		fmt.Fprintf(c.err, "%s: %v\n", c.name, err)
+		return 1
+	}
+	code := 0
+	for _, p := range plans {
+		app, _ := c.app(strings.TrimPrefix(p.Module, "connect/"))
+		// Planned again: the apps before this one changed the machine.
+		p, err := install.ConnectPlan(c.machine, app, mods, mode)
+		if err == nil {
+			err = install.Apply(c.machine, p, c.out)
+		}
+		if err != nil && !errors.Is(err, install.ErrConnected) {
+			fmt.Fprintf(c.err, "%s: %s: %v\n", c.name, app.Name, err)
+			code = 1
+			continue
+		}
+		fmt.Fprintf(c.out, "✓ %s connected\n", app.Name)
+	}
+	fmt.Fprintln(c.out, "Restart your agent apps, then call /cakit-plan (in Codex: $cakit-plan).")
+	return code
+}
+
+// mode shows or changes how far connected apps go on their own.
+func (c cli) mode(rest []string, o options) int {
+	current := install.Mode(c.env.Home)
+	if len(rest) == 0 {
+		fmt.Fprintf(c.out, "%s (connected: %s)\nModes: %s\n", current, strings.Join(install.Connected(c.env.Home), ", "), strings.Join(install.Modes, ", "))
+		return 0
+	}
+	mode := rest[0]
+	if !slices.Contains(install.Modes, mode) {
+		return c.fail("unknown mode %q. Modes: %s", mode, strings.Join(install.Modes, ", "))
+	}
+	fmt.Fprintf(c.out, "Mode %s → %s. This rewrites only the codeagent-kit section in the instruction files of connected apps.\n", current, mode)
+	if o.dryRun {
+		return 0
+	}
+	if ok, code := c.confirm(o, "Proceed?"); !ok {
+		return code
+	}
+	if err := install.SetMode(c.machine, mode, c.out); err != nil {
+		fmt.Fprintf(c.err, "%s: %v\n", c.name, err)
+		return 1
+	}
+	fmt.Fprintf(c.out, "✓ mode %s. New sessions use it.\n", mode)
+	return 0
 }
 
 func (c cli) app(id string) (discover.App, bool) {
@@ -422,7 +554,7 @@ func (c cli) connect(id string, o options) int {
 	if !ok {
 		return c.fail("unknown app %q. Apps: claude-code, codex, antigravity, t3-code", id)
 	}
-	p, err := install.ConnectPlan(c.machine, app, discover.Modules(c.env))
+	p, err := install.ConnectPlan(c.machine, app, discover.Modules(c.env), install.Mode(c.env.Home))
 	switch {
 	case errors.Is(err, install.ErrConnected):
 		fmt.Fprintf(c.out, "%s is already connected.\n", app.Name)
@@ -438,7 +570,7 @@ func (c cli) connect(id string, o options) int {
 	for _, a := range p.Actions {
 		fmt.Fprintf(c.out, "  %s\n", a.Do)
 	}
-	fmt.Fprintln(c.out, "Existing skills, servers and settings are not changed.")
+	fmt.Fprintln(c.out, "Your own skills, servers and settings are not changed.")
 	if o.dryRun {
 		return 0
 	}
@@ -620,12 +752,13 @@ Each one works on its own; the kit finds the ones you have.
 
 Usage:
   %[1]s doctor [--json]            Show installed modules and agent apps
-  %[1]s setup [--bundle developer|full] [--modules a,b]
-                                   Choose and install modules
+  %[1]s setup [--bundle developer|full] [--modules a,b] [--mode off|suggest|auto]
+                                   Install modules and connect your apps
   %[1]s add <module>...            Install modules, leaving the others as they are
   %[1]s remove <module>            Undo an install the kit made; settings and data are kept
-  %[1]s connect <app>              Add the router skill and the kit's MCP server to an app
+  %[1]s connect <app>              Add the cakit skills, routing section and MCP server to an app
   %[1]s disconnect <app>           Remove only what connect added
+  %[1]s mode [off|suggest|auto]    Show or change how far apps go on their own
   %[1]s status [--json]            Modules, apps and the quota left per provider
   %[1]s plan <task | -> [--risk r] [--only p] [--skip p] [--json]
                                    Plan who runs a task; nothing is sent to a provider
@@ -639,7 +772,7 @@ Usage:
 
 Modules: %[2]s
 Apps: claude-code, codex, antigravity, t3-code
-setup, add, remove, connect and disconnect show what they will run and ask first.
+setup, add, remove, connect, disconnect and mode show what they will run and ask first.
 --yes answers yes, --dry-run only shows the steps.
 `, c.name, strings.Join(discover.Known, ", "))
 }
