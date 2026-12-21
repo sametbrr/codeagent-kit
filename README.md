@@ -2,7 +2,7 @@
 
 # codeagent-kit
 
-Finds the CodeAgent tools installed on a machine and reports them together: CodeAgent Sync, CodeAgent Router and Prompt Architect.
+Finds, installs and reports the CodeAgent tools on a machine: CodeAgent Sync, CodeAgent Router and Prompt Architect.
 
 > 🇹🇷 Türkçe için [README.tr.md](README.tr.md)
 
@@ -13,7 +13,8 @@ Finds the CodeAgent tools installed on a machine and reports them together: Code
 ```bash
 git clone https://github.com/sametbrr/codeagent-kit && cd codeagent-kit
 make install        # builds into ~/.local/bin as codeagent-kit and cakit
-cakit doctor
+cakit doctor        # what is installed
+cakit setup         # choose what to add
 ```
 
 ```text
@@ -27,7 +28,7 @@ Apps
   ...
 ```
 
-This is an early version: it only inspects the machine. Installing modules, connecting agent apps and running tasks are not built yet.
+This is an early version: it inspects the machine and installs modules. Connecting agent apps and running tasks are not built yet.
 
 ---
 
@@ -35,6 +36,7 @@ This is an early version: it only inspects the machine. Installing modules, conn
 
 - **Module discovery** — finds [CodeAgent Sync](https://github.com/sametbrr/codeagent-sync), CodeAgent Router and [Prompt Architect](https://github.com/sametbrr/prompt-architect), with version and how each one is installed (binary, plugin or skill).
 - **App discovery** — reports whether Claude Code, Codex, Antigravity and T3 Code are installed.
+- **Module install** — `setup` and `add` run each module's own installer after showing the commands and asking. `remove` undoes only what the kit installed and keeps the module's settings and data.
 - **Each module works alone** — the kit reports whatever combination it finds; no module requires another.
 - **Module contract** — a small manifest and a JSON request and response format that any module can implement. See [docs/contract.md](docs/contract.md).
 - **JSON report** — `doctor --json` prints the same report for other programs.
@@ -43,8 +45,8 @@ This is an early version: it only inspects the machine. Installing modules, conn
 
 ## Requirements
 
-- Go 1.26 or newer to build
-- No other dependency (standard library only)
+- Go 1.26 or newer to build (standard library only)
+- To install modules: npm for CodeAgent Sync, Go for CodeAgent Router, Claude Code or Codex for Prompt Architect
 
 ---
 
@@ -62,17 +64,24 @@ Builds `codeagent-kit` into `~/.local/bin` and links the short name `cakit` next
 rm ~/.local/bin/codeagent-kit ~/.local/bin/cakit
 ```
 
-Module manifests registered under `~/.codeagent-kit/modules/` are left in place.
+`~/.codeagent-kit/` (the record of what the kit installed, and registered module manifests) is left in place. Modules stay installed; remove them first with `cakit remove` if you want them gone.
 
 ---
 
 ## Usage
 
 ```bash
-cakit doctor          # modules and apps found on this machine
-cakit doctor --json   # the same report as JSON
+cakit doctor                      # modules and apps found on this machine
+cakit doctor --json               # the same report as JSON
+cakit setup                       # pick a bundle or modules, then install
+cakit setup --bundle developer    # router + prompt-architect (full adds sync)
+cakit add router                  # install one module
+cakit remove router               # undo an install the kit made
 cakit version
 ```
+
+`setup`, `add` and `remove` print the commands they will run and ask before running them. `--dry-run` only prints them; `--yes` skips the question, which is required when there is no terminal. A module that is already installed is left as it is, and a failed install is rolled back.
+
 
 `doctor` exits with 0 when no problem is found and 1 when it reports one, such as a broken module manifest. An unknown command or argument exits with 2.
 
