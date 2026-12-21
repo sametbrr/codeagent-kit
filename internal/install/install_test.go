@@ -165,3 +165,20 @@ func TestRouterBinaryIsDeletedOnRemove(t *testing.T) {
 		t.Errorf("binary still there: %v", err)
 	}
 }
+
+func TestRouterIsDownloadedWhenCurlIsThere(t *testing.T) {
+	p, err := NewPlan(newFake(t, "curl", "sh", "go").machine(), module(discover.Router))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Actions[0].Do.Command; got[0] != "sh" || !strings.Contains(got[2], "install.sh") {
+		t.Errorf("got %v", got)
+	}
+	p, err = NewPlan(newFake(t, "go").machine(), module(discover.Router))
+	if err != nil || p.Actions[0].Do.Command[0] != "go" {
+		t.Errorf("without curl: %v %v", p.Actions, err)
+	}
+	if _, err := NewPlan(newFake(t).machine(), module(discover.Router)); err == nil {
+		t.Error("no curl and no go should fail")
+	}
+}

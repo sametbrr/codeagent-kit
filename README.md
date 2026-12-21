@@ -11,8 +11,7 @@ Finds, installs and connects the CodeAgent tools on a machine: CodeAgent Sync, C
 ## Quick Start
 
 ```bash
-git clone https://github.com/sametbrr/codeagent-kit && cd codeagent-kit
-make install        # builds into ~/.local/bin as codeagent-kit and cakit
+curl -fsSL https://raw.githubusercontent.com/sametbrr/codeagent-kit/main/install.sh | sh   # codeagent-kit and cakit into ~/.local/bin
 cakit doctor        # what is installed
 cakit setup         # choose what to add
 cakit connect claude-code
@@ -50,18 +49,26 @@ This is an early version. Running tasks and the model catalog are CodeAgent Rout
 
 ## Requirements
 
-- Go 1.26 or newer to build (standard library only)
-- To install modules: npm for CodeAgent Sync, Go for CodeAgent Router, Claude Code or Codex for Prompt Architect
+- macOS or Linux for the install script; Windows binaries are on the releases page
+- To install modules: npm for CodeAgent Sync, curl (or Go) for CodeAgent Router, Claude Code or Codex for Prompt Architect
+- Go 1.26 or newer only to build from source (standard library only)
 
 ---
 
 ## Installation
 
 ```bash
-make install
+curl -fsSL https://raw.githubusercontent.com/sametbrr/codeagent-kit/main/install.sh | sh
 ```
 
-Builds `codeagent-kit` into `~/.local/bin` and links the short name `cakit` next to it. Set `INSTALL_DIR` to install elsewhere.
+Downloads the binary for your system from the latest [release](https://github.com/sametbrr/codeagent-kit/releases), checks it against the release checksums, puts `codeagent-kit` into `~/.local/bin` and links the short name `cakit` next to it. Run it again to update. Set `INSTALL_DIR` to install elsewhere, or `VERSION=0.1.0` for a specific release.
+
+To build from source instead:
+
+```bash
+git clone https://github.com/sametbrr/codeagent-kit && cd codeagent-kit
+make install
+```
 
 ### Uninstall
 

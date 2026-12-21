@@ -140,6 +140,7 @@ const (
 	marketplace   = "sametbrr/skill-hub"
 	architectSpec = "prompt-architect@skill-hub"
 	routerPackage = "github.com/sametbrr/codeagent-router/cmd/codeagent-router@latest"
+	routerScript  = "https://raw.githubusercontent.com/sametbrr/codeagent-router/main/install.sh"
 )
 
 // NewPlan lists the steps that add a module. mod is the module's current
@@ -162,12 +163,18 @@ func NewPlan(m Machine, mod discover.Module) (Plan, error) {
 		if mod.Installed && mod.Source != discover.SourceSkill {
 			return p, ErrInstalled
 		}
-		if !m.has("go") {
-			return p, errors.New("CodeAgent Router is built with Go, which was not found. Install Go 1.26 or newer")
-		}
+		// The released binary needs nothing else on the machine; building
+		// with Go is the fallback where the install script cannot run.
 		bin := filepath.Join(m.Home, ".local", "bin")
+		do := Step{Note: "Download CodeAgent Router into " + bin, Command: []string{"sh", "-c", "curl -fsSL " + routerScript + " | sh"}, Env: []string{"INSTALL_DIR=" + bin}}
+		if !m.has("curl") || !m.has("sh") {
+			if !m.has("go") {
+				return p, errors.New("CodeAgent Router is downloaded with curl or built with Go, and neither was found. Download it from https://github.com/sametbrr/codeagent-router/releases")
+			}
+			do = Step{Note: "Build CodeAgent Router into " + bin, Command: []string{"go", "install", routerPackage}, Env: []string{"GOBIN=" + bin}}
+		}
 		p.Actions = []Action{{
-			Do:   Step{Note: "Build CodeAgent Router into " + bin, Command: []string{"go", "install", routerPackage}, Env: []string{"GOBIN=" + bin}},
+			Do:   do,
 			Undo: &Step{Note: "Delete the CodeAgent Router binary", Remove: filepath.Join(bin, "codeagent-router")},
 		}}
 	case discover.Architect:

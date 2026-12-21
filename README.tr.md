@@ -11,8 +11,7 @@ Makinedeki CodeAgent araçlarını bulur, kurar ve ajan uygulamalarına bağlar:
 ## Hızlı Başlangıç
 
 ```bash
-git clone https://github.com/sametbrr/codeagent-kit && cd codeagent-kit
-make install        # ~/.local/bin içine codeagent-kit ve cakit olarak derler
+curl -fsSL https://raw.githubusercontent.com/sametbrr/codeagent-kit/main/install.sh | sh   # codeagent-kit ve cakit, ~/.local/bin içine
 cakit doctor        # neler kurulu
 cakit setup         # ne ekleneceğini seç
 cakit connect claude-code
@@ -50,18 +49,26 @@ Bu erken bir sürüm. Görev çalıştırma ve model kataloğu CodeAgent Router 
 
 ## Gereksinimler
 
-- Derlemek için Go 1.26 veya üstü (yalnızca standart kütüphane)
-- Modül kurmak için: CodeAgent Sync için npm, CodeAgent Router için Go, Prompt Architect için Claude Code ya da Codex
+- Kurulum betiği için macOS ya da Linux; Windows binary'leri sürümler sayfasında
+- Modül kurmak için: CodeAgent Sync için npm, CodeAgent Router için curl (ya da Go), Prompt Architect için Claude Code ya da Codex
+- Go 1.26 veya üstü yalnızca kaynaktan derlemek için gerekir (yalnızca standart kütüphane)
 
 ---
 
 ## Kurulum
 
 ```bash
-make install
+curl -fsSL https://raw.githubusercontent.com/sametbrr/codeagent-kit/main/install.sh | sh
 ```
 
-`codeagent-kit` komutunu `~/.local/bin` içine derler ve yanına `cakit` kısa adını bağlar. Başka bir yere kurmak için `INSTALL_DIR` değişkenini ayarla.
+Sistemine uygun binary'yi son [sürümden](https://github.com/sametbrr/codeagent-kit/releases) indirir, sürümün sağlama toplamlarıyla doğrular, `codeagent-kit` komutunu `~/.local/bin` içine koyar ve yanına `cakit` kısa adını bağlar. Güncellemek için yeniden çalıştır. Başka bir yere kurmak için `INSTALL_DIR`, belirli bir sürüm için `VERSION=0.1.0` ayarla.
+
+Kaynaktan derlemek için:
+
+```bash
+git clone https://github.com/sametbrr/codeagent-kit && cd codeagent-kit
+make install
+```
 
 ### Kaldırma
 
