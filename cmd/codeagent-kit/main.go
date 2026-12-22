@@ -126,7 +126,8 @@ type options struct {
 	json, yes, dryRun bool
 	bundle, modules   string
 	mode              string
-	risk, only        string
+	work, only        string
+	sensitive         bool
 	skip              []string
 	args              []string
 }
@@ -138,7 +139,7 @@ func (c cli) fail(format string, a ...any) int {
 
 func (c cli) run(args []string) int {
 	// The router owns running tasks and their options; the kit passes them on.
-	if len(args) > 0 && (args[0] == "run" || args[0] == "tasks" || args[0] == "catalog") {
+	if len(args) > 0 && (args[0] == "run" || args[0] == "tasks" || args[0] == "catalog" || args[0] == "prefs") {
 		return c.forward(args)
 	}
 	var o options
@@ -156,9 +157,11 @@ func (c cli) run(args []string) int {
 			o.json = true
 		case a == "--yes" || a == "-y":
 			o.yes = true
+		case a == "--sensitive":
+			o.sensitive = true
 		case a == "--dry-run":
 			o.dryRun = true
-		case flag == "--bundle" || flag == "--modules" || flag == "--mode" || flag == "--risk" || flag == "--only" || flag == "--skip":
+		case flag == "--bundle" || flag == "--modules" || flag == "--mode" || flag == "--work" || flag == "--only" || flag == "--skip":
 			if !inline {
 				if i+1 >= len(args) {
 					return c.fail("%s needs a value", flag)
@@ -176,8 +179,8 @@ func (c cli) run(args []string) int {
 					return c.fail("unknown mode %q. Modes: %s", value, strings.Join(install.Modes, ", "))
 				}
 				o.mode = value
-			case "--risk":
-				o.risk = value
+			case "--work":
+				o.work = value
 			case "--only":
 				o.only = value
 			case "--skip":
@@ -442,7 +445,7 @@ func (c cli) connectAll(o options) int {
 When should your agent apps plan who does a task?
   1  off       only when you call /cakit-plan or /cakit-run
   2  suggest   they plan large or risky work and ask before handing it over
-  3  auto      they plan and hand over without asking
+  3  auto      they decide on every task: model, prompt and handover, without asking
 Choice (empty for %s): `, mode)
 		line, _ := c.in.ReadString('\n')
 		switch choice := strings.TrimSpace(line); choice {
@@ -657,8 +660,11 @@ func (c cli) status(o options) int {
 
 func (c cli) routerArgs(o options) []string {
 	args := []string{"plan", "-"}
-	if o.risk != "" {
-		args = append(args, "--risk", o.risk)
+	if o.work != "" {
+		args = append(args, "--work", o.work)
+	}
+	if o.sensitive {
+		args = append(args, "--sensitive")
 	}
 	if o.only != "" {
 		args = append(args, "--only", o.only)
@@ -720,11 +726,12 @@ func (c cli) mcp() int {
 		},
 		{
 			Name:        "plan",
-			Description: "Plans which provider, model and effort should run a task, from quota and risk. Read-only: it starts nothing and sends nothing to a provider. Leave secrets out of the task text.",
+			Description: "Plans which provider, model and effort should run a task, from the kind of work and the quota left. Read-only: it starts nothing and sends nothing to a provider. Leave secrets out of the task text.",
 			Schema: object(map[string]any{
-				"task": str("A short description of the task"),
-				"risk": map[string]any{"type": "string", "enum": []string{"small", "standard", "critical"}, "description": "Overrides the estimated risk. A task detected as critical stays critical"},
-				"only": map[string]any{"type": "string", "enum": []string{"claudeAgent", "codex", "antigravity"}, "description": "Limit the plan to one provider"},
+				"task":      str("A short description of the task"),
+				"work":      map[string]any{"type": "string", "enum": []string{"light", "routine", "large", "hard"}, "description": "light: a typo, a rename or a one-line change. routine: a clear fix or small feature. large: a big feature with clear boundaries. hard: an unknown cause or an open design. Routine when left out"},
+				"sensitive": map[string]any{"type": "boolean", "description": "The task touches money, live data, permissions, a release or deletion. Adds a review; such wording is detected as well"},
+				"only":      map[string]any{"type": "string", "enum": []string{"claudeAgent", "codex", "antigravity"}, "description": "Limit the plan to one provider"},
 			}, "task"),
 			Call: func(a map[string]any) (string, error) {
 				task, _ := a["task"].(string)
@@ -732,7 +739,8 @@ func (c cli) mcp() int {
 					return "", errors.New("task is required")
 				}
 				o := options{json: true}
-				o.risk, _ = a["risk"].(string)
+				o.work, _ = a["work"].(string)
+				o.sensitive, _ = a["sensitive"].(bool)
 				o.only, _ = a["only"].(string)
 				text, _, err := c.router(task, c.routerArgs(o)...)
 				return text, err
@@ -760,13 +768,14 @@ Usage:
   %[1]s disconnect <app>           Remove only what connect added
   %[1]s mode [off|suggest|auto]    Show or change how far apps go on their own
   %[1]s status [--json]            Modules, apps and the quota left per provider
-  %[1]s plan <task | -> [--risk r] [--only p] [--skip p] [--json]
+  %[1]s plan <task | -> [--work w] [--sensitive] [--only p] [--skip p] [--json]
                                    Plan who runs a task; nothing is sent to a provider
   %[1]s run <task | -> [--write] [--fallback] ...
                                    Run the plan in the provider's own program (router options apply)
   %[1]s run --resume <task-id>     Continue a task that stopped
   %[1]s tasks                      List the recorded tasks
   %[1]s catalog ...                Show or update the router's model catalog
+  %[1]s prefs ...                  Show or change the router's preferences
   %[1]s mcp                        Serve status, providers and plan to an app (read-only)
   %[1]s version                    Show the version
 

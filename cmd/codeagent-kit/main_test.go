@@ -106,13 +106,13 @@ func TestPlanAndStatusNeedTheRouter(t *testing.T) {
 	var got []string
 	c.router = func(stdin string, args ...string) (string, int, error) {
 		got = append([]string{stdin}, args...)
-		return "standard wait\n", 2, nil
+		return "hard wait\n", 2, nil
 	}
 	out.Reset()
-	if code := c.run([]string{"plan", "Rapor", "--only", "codex", "--risk", "critical", "--json"}); code != 2 {
+	if code := c.run([]string{"plan", "Rapor", "--only", "codex", "--work", "hard", "--sensitive", "--json"}); code != 2 {
 		t.Errorf("plan exit %d", code)
 	}
-	if strings.Join(got, " ") != "Rapor plan - --risk critical --only codex --json" {
+	if strings.Join(got, " ") != "Rapor plan - --work hard --sensitive --only codex --json" {
 		t.Errorf("router called with %v", got)
 	}
 }

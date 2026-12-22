@@ -95,10 +95,12 @@ cakit disconnect codex            # remove only what connect added
 cakit mode auto                   # off, suggest or auto; no value shows the current one
 cakit status                      # modules, apps and quota per provider
 cakit plan "Add a search filter"  # who should run it; nothing is sent
+cakit plan "Orders vanish at times" --work hard   # light, routine, large or hard
 echo "task" | cakit plan - --json # task from stdin, JSON plan
 cakit run "Explain api/client.go" # run the plan; read-only unless --write
 cakit tasks                       # recorded tasks
-cakit catalog show                # the router's models per role
+cakit catalog show                # the router's models per tier
+cakit prefs                       # the router's preferences (order, efforts, splitting)
 cakit version
 ```
 
@@ -110,11 +112,11 @@ cakit version
 |---|---|
 | `off` | Nothing by itself; only when you call a skill |
 | `suggest` (default) | Plans large or risky work, proposes another provider in one line and asks before handing over |
-| `auto` | Plans and hands over without asking |
+| `auto` | Decides on every task: plans it, and when another model should do it, hands it over without asking. Questions are answered directly |
 
-In every mode small work is done directly, and commits, pushes, deployments and changes to live data still need your approval. The agent reads the section and decides, so `suggest` and `auto` are not guaranteed to trigger every time; calling the skill is. The section is written for Claude Code and Codex. In Antigravity, call the skills. `setup --yes` uses `suggest` unless you pass `--mode`.
+In `suggest` small work is done directly. In `auto` most tasks go to the planned model, which starts without this conversation's context, so the handover prompt carries it. In every mode commits, pushes, deployments and changes to live data still need your approval. The agent reads the section and decides, so `suggest` and `auto` are not guaranteed to trigger every time; calling the skill is. The section is written for Claude Code and Codex. In Antigravity, call the skills. `setup --yes` uses `suggest` unless you pass `--mode`.
 
-Apps are `claude-code`, `codex`, `antigravity` and `t3-code`. T3 Code runs the other three and uses what they have, so there is nothing to connect in it. `run`, `tasks` and `catalog` are handed to CodeAgent Router unchanged; see its README for their options. `plan` passes `--risk`, `--only` and `--skip` to the router and exits with 2 when no provider can take the task.
+Apps are `claude-code`, `codex`, `antigravity` and `t3-code`. T3 Code runs the other three and uses what they have, so there is nothing to connect in it. `run`, `tasks` and `catalog` are handed to CodeAgent Router unchanged; see its README for their options. `plan` passes `--work`, `--sensitive`, `--only` and `--skip` to the router and exits with 2 when no provider can take the task.
 
 `doctor` exits with 0 when no problem is found and 1 when it reports one, such as a broken module manifest. An unknown command or argument exits with 2.
 

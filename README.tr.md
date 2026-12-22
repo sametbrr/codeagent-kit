@@ -95,10 +95,12 @@ cakit disconnect codex            # yalnızca connect'in eklediğini kaldır
 cakit mode auto                   # off, suggest ya da auto; değer yoksa şimdikini gösterir
 cakit status                      # modüller, uygulamalar ve sağlayıcı başına kota
 cakit plan "Add a search filter"  # kim çalıştırmalı; hiçbir şey gönderilmez
+cakit plan "Orders vanish at times" --work hard   # light, routine, large ya da hard
 echo "task" | cakit plan - --json # görev stdin'den, plan JSON olarak
 cakit run "Explain api/client.go" # planı çalıştır; --write yoksa salt okunur
 cakit tasks                       # kayıtlı görevler
-cakit catalog show                # router'ın rol başına modelleri
+cakit catalog show                # router'ın kademe başına modelleri
+cakit prefs                       # router'ın tercihleri (sıra, eforlar, bölme)
 cakit version
 ```
 
@@ -110,11 +112,11 @@ cakit version
 |---|---|
 | `off` | Kendiliğinden hiçbir şey; yalnızca skill çağırınca |
 | `suggest` (varsayılan) | Büyük ya da riskli işi planlar, başka sağlayıcıyı tek satırla önerir ve devretmeden önce sorar |
-| `auto` | Sormadan planlar ve devreder |
+| `auto` | Her işte kendisi karar verir: planlar, başka model yapmalıysa sormadan devreder. Sorular doğrudan yanıtlanır |
 
-Her modda küçük iş doğrudan yapılır; commit, push, dağıtım ve canlı veri değişikliği yine onayını ister. Bölümü okuyup karar veren ajandır, bu yüzden `suggest` ve `auto` her seferinde tetiklenmeyebilir; skill'i çağırmak kesindir. Bölüm Claude Code ve Codex için yazılır. Antigravity'de skill'leri çağır. `setup --yes`, `--mode` verilmezse `suggest` kullanır.
+`suggest` modunda küçük iş doğrudan yapılır. `auto` modunda çoğu iş planlanan modele gider; o model bu sohbetin bağlamı olmadan başlar, bağlamı devir prompt'u taşır. Her modda commit, push, dağıtım ve canlı veri değişikliği yine onayını ister. Bölümü okuyup karar veren ajandır, bu yüzden `suggest` ve `auto` her seferinde tetiklenmeyebilir; skill'i çağırmak kesindir. Bölüm Claude Code ve Codex için yazılır. Antigravity'de skill'leri çağır. `setup --yes`, `--mode` verilmezse `suggest` kullanır.
 
-Uygulamalar `claude-code`, `codex`, `antigravity` ve `t3-code`. T3 Code diğer üçünü çalıştırır ve onlardakini kullanır; bu yüzden onda bağlanacak bir şey yoktur. `run`, `tasks` ve `catalog` olduğu gibi CodeAgent Router'a iletilir; seçenekleri için onun README'sine bak. `plan`, `--risk`, `--only` ve `--skip` seçeneklerini router'a iletir; görevi alabilecek sağlayıcı yoksa 2 ile çıkar.
+Uygulamalar `claude-code`, `codex`, `antigravity` ve `t3-code`. T3 Code diğer üçünü çalıştırır ve onlardakini kullanır; bu yüzden onda bağlanacak bir şey yoktur. `run`, `tasks` ve `catalog` olduğu gibi CodeAgent Router'a iletilir; seçenekleri için onun README'sine bak. `plan`, `--work`, `--sensitive`, `--only` ve `--skip` seçeneklerini router'a iletir; görevi alabilecek sağlayıcı yoksa 2 ile çıkar.
 
 `doctor` sorun bulmazsa 0, bozuk bir modül manifesti gibi bir sorun bildirirse 1 ile çıkar. Bilinmeyen komut ya da argüman 2 ile çıkar.
 

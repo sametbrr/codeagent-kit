@@ -50,7 +50,7 @@ func writeSkill(name, dir string) error {
 const (
 	ModeOff     = "off"     // only when the user calls a skill
 	ModeSuggest = "suggest" // plans large or risky work and asks before handing it over
-	ModeAuto    = "auto"    // plans and hands over without asking
+	ModeAuto    = "auto"    // decides on every request and hands over without asking
 )
 
 // Modes lists the modes in the order setup offers them.
@@ -69,20 +69,24 @@ const (
 )
 
 func block(mode string) string {
-	hand := "If it picks another provider, end your answer with one line that proposes it (provider, model, effort, quota left) and wait before changing files. Hand the task over with the `cakit-run` skill only after the user agrees."
+	rules := `- Small, contained work: do it yourself and do not mention routing.
+- Before large, hard or sensitive work (a change across several modules, an unknown cause, an open design, money, permissions, live data, a release or a migration), use the ` + "`cakit-plan`" + ` skill once.
+- Always tell the user the outcome of the plan in one line, even when they asked for a short answer.
+- If it picks the provider you are running on, continue yourself. If it picks another provider, end your answer with one line that proposes it (provider, model, effort, quota left) and wait before changing files. Hand the task over with the ` + "`cakit-run`" + ` skill only after the user agrees.
+- If planning fails, continue without it.`
 	if mode == ModeAuto {
-		hand = "If it picks another provider, say so in one line and hand the task over with the `cakit-run` skill without asking."
+		rules = `- Decide on every request. Questions, explanations and talk about this conversation: answer yourself and do not mention routing.
+- Every request that changes files or needs several steps of work, however small it looks: use the ` + "`cakit-plan`" + ` skill once before you read further or edit anything.
+- Tell the user the outcome in one line: provider, model, effort and quota left.
+- If the step that does the work names the model you are running on, continue yourself. Otherwise hand the task over with the ` + "`cakit-run`" + ` skill without asking. That skill decides whether the request must be rewritten for the model.
+- If planning or the handover fails, say so in one line and do the task yourself.`
 	}
 	return blockStart + `
 ## CodeAgent routing (` + mode + `)
 
 Managed by codeagent-kit; change it with ` + "`cakit mode`" + `.
 
-- Small, contained work: do it yourself and do not mention routing.
-- Before large or risky work (a change across several modules, money, permissions, live data, a release or a migration), use the ` + "`cakit-plan`" + ` skill once.
-- Always tell the user the outcome of the plan in one line, even when they asked for a short answer.
-- If it picks the provider you are running on, continue yourself. ` + hand + `
-- If planning fails, continue without it.
+` + rules + `
 - Subagents, and prompts that say CodeAgent Router assigned the step, skip this section.
 - A plan does not permit commits, pushes, deployments or changes to live data.
 ` + blockEnd + "\n"
